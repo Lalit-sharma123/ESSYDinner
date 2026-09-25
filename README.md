@@ -388,5 +388,4 @@ Distributed under the **MIT License**. See `LICENSE` for details.
 ## ✍️ Author
 
 **Lalit Sharma** & **DineReserve Team**  
-- Email: sharmalalit1800@gmail.com  
-- Project Workspace: [Google AI Studio Build](https://ai.studio/build)
+
