@@ -37,6 +37,9 @@ interface RestaurantDao {
     @Query("SELECT * FROM restaurants WHERE id = :id")
     fun getRestaurantById(id: String): Flow<RestaurantEntity?>
 
+    @Query("SELECT COUNT(*) FROM restaurants")
+    suspend fun getRestaurantCount(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRestaurants(restaurants: List<RestaurantEntity>)
 

@@ -37,6 +37,8 @@ import com.example.data.model.UserNotificationEntity
 import com.example.data.model.WaitlistEntity
 import com.example.data.model.WalletTransactionEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 import com.example.data.local.StaffTaskDao
@@ -347,7 +349,8 @@ class DineReserveRepository(
         notificationDao.markAsRead(id)
     }
 
-    suspend fun seedInitialDataIfEmpty() {
+    suspend fun seedInitialDataIfEmpty() = withContext(Dispatchers.IO) {
+        if (restaurantDao.getRestaurantCount() > 0) return@withContext
         val seedRestaurants = listOf(
             RestaurantEntity(
                 id = "rest_1",

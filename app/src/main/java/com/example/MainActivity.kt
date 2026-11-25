@@ -37,40 +37,46 @@ import com.example.ui.screens.StaffTasksScreen
 import com.example.ui.screens.WaitlistScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.DineReserveTheme
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.example.ui.viewmodel.AppRoleMode
 import com.example.ui.viewmodel.CustomerScreen
 import com.example.ui.viewmodel.DineReserveViewModel
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var viewModel: DineReserveViewModel
+    private val viewModel: DineReserveViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val database = DineReserveDatabase.getDatabase(applicationContext)
+                val repository = DineReserveRepository(
+                    restaurantDao = database.restaurantDao(),
+                    menuItemDao = database.menuItemDao(),
+                    bookingDao = database.bookingDao(),
+                    offerDao = database.offerDao(),
+                    walletDao = database.walletDao(),
+                    reviewDao = database.reviewDao(),
+                    favoriteDao = database.favoriteDao(),
+                    notificationDao = database.notificationDao(),
+                    waitlistDao = database.waitlistDao(),
+                    diningSessionDao = database.diningSessionDao(),
+                    diningOrderDao = database.diningOrderDao(),
+                    serviceRequestDao = database.serviceRequestDao(),
+                    staffTaskDao = database.staffTaskDao(),
+                    digitalMenuDao = database.digitalMenuDao(),
+                    crmDao = database.crmDao(),
+                    corporateDao = database.corporateDao()
+                )
+                @Suppress("UNCHECKED_CAST")
+                return DineReserveViewModel(repository) as T
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
-        // Init Room Database and Repository
-        val database = DineReserveDatabase.getDatabase(this)
-        val repository = DineReserveRepository(
-            restaurantDao = database.restaurantDao(),
-            menuItemDao = database.menuItemDao(),
-            bookingDao = database.bookingDao(),
-            offerDao = database.offerDao(),
-            walletDao = database.walletDao(),
-            reviewDao = database.reviewDao(),
-            favoriteDao = database.favoriteDao(),
-            notificationDao = database.notificationDao(),
-            waitlistDao = database.waitlistDao(),
-            diningSessionDao = database.diningSessionDao(),
-            diningOrderDao = database.diningOrderDao(),
-            serviceRequestDao = database.serviceRequestDao(),
-            staffTaskDao = database.staffTaskDao(),
-            digitalMenuDao = database.digitalMenuDao(),
-            crmDao = database.crmDao(),
-            corporateDao = database.corporateDao()
-        )
-
-        viewModel = DineReserveViewModel(repository)
 
         setContent {
             DineReserveTheme {
@@ -132,23 +138,9 @@ fun DineReserveAppContent(viewModel: DineReserveViewModel) {
 
     val currentDetailRestaurant = allRestaurants.find { it.id == selectedRestaurantId } ?: allRestaurants.firstOrNull()
 
-    val detailMenuItems by (if (currentDetailRestaurant != null) {
-        viewModel.getMenuItemsByRestaurant(currentDetailRestaurant.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(emptyList()) }
-    })
-
-    val detailOffers by (if (currentDetailRestaurant != null) {
-        viewModel.getOffersForRestaurant(currentDetailRestaurant.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(emptyList()) }
-    })
-
-    val detailReviews by (if (currentDetailRestaurant != null) {
-        viewModel.getReviewsForRestaurant(currentDetailRestaurant.id).collectAsStateWithLifecycle(initialValue = emptyList())
-    } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(emptyList()) }
-    })
+    val detailMenuItems by viewModel.detailMenuItems.collectAsStateWithLifecycle()
+    val detailOffers by viewModel.detailOffers.collectAsStateWithLifecycle()
+    val detailReviews by viewModel.detailReviews.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {

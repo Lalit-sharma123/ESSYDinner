@@ -22,6 +22,7 @@ import com.example.data.model.ServiceRequestEntity
 import com.example.data.model.StaffTaskEntity
 import com.example.data.model.WaitlistEntity
 import com.example.data.repository.DineReserveRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -183,6 +186,30 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val corporateApprovals: StateFlow<List<CorporateApprovalEntity>> = repository.corporateApprovals
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val detailMenuItems: StateFlow<List<MenuItemEntity>> = _selectedRestaurantId
+        .flatMapLatest { id ->
+            if (id != null) repository.getMenuItemsByRestaurant(id)
+            else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val detailOffers: StateFlow<List<OfferEntity>> = _selectedRestaurantId
+        .flatMapLatest { id ->
+            if (id != null) repository.getOffersForRestaurant(id)
+            else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val detailReviews: StateFlow<List<ReviewEntity>> = _selectedRestaurantId
+        .flatMapLatest { id ->
+            if (id != null) repository.getReviewsForRestaurant(id)
+            else flowOf(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun getMenuItemsByRestaurant(restaurantId: String): Flow<List<MenuItemEntity>> =
