@@ -60,8 +60,10 @@ export class RestaurantsService {
   }
 
   async create(dto: CreateRestaurantDto) {
-    return this.prisma.restaurant.create({
+    const created = await this.prisma.restaurant.create({
       data: dto,
     });
+    await this.redis.delByPrefix('restaurants:list:');
+    return created;
   }
 }

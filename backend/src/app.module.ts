@@ -17,11 +17,13 @@ import { OperationsModule } from './operations/operations.module';
 import { VipModule } from './vip/vip.module';
 import { ServiceRequestModule } from './service-requests/service-request.module';
 import { StaffTaskModule } from './staff-tasks/staff-task.module';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
     PrismaModule,
     RedisModule,
+    HealthModule,
     AuthModule,
     RestaurantsModule,
     BookingsModule,

@@ -48,6 +48,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +57,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -88,8 +91,9 @@ fun RestaurantDetailScreen(
     onToggleFavorite: (String) -> Unit,
     onBookClick: (RestaurantEntity) -> Unit,
     onSubmitReview: (String, Float, String) -> Unit,
-    onJoinWaitlist: ((restaurantId: String, restaurantName: String, partySize: Int, date: String, timeSlot: String) -> Unit)? = null
+    onJoinWaitlist: ((restaurantId: String, restaurantName: String, partySize: Int, date: String, timeSlot: String, seatingPreference: String, specialNotes: String) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val isFavorite = favorites.any { it.restaurantId == restaurant.id }
     var reviewRating by remember { mutableStateOf(5.0f) }
     var reviewText by remember { mutableStateOf("") }
@@ -599,7 +603,13 @@ fun RestaurantDetailScreen(
                                     .padding(8.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color.Black.copy(alpha = 0.7f))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .clickable {
+                                        val encodedQuery = Uri.encode("${restaurant.name}, ${restaurant.address}")
+                                        val mapIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=$encodedQuery"))
+                                        runCatching { context.startActivity(mapIntent) }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("btn_get_directions"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -1123,7 +1133,9 @@ fun RestaurantDetailScreen(
                                     restaurant.name,
                                     waitlistPartySize,
                                     "Today",
-                                    waitlistTimeSlot
+                                    waitlistTimeSlot,
+                                    waitlistSeatingPref,
+                                    waitlistNotes
                                 )
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black),

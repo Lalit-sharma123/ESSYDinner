@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBookingDto } from './dto/booking.dto';
 import { QrGeneratorService } from '../qr-dining/qr-generator.service';
@@ -18,6 +18,30 @@ export class BookingsService {
       throw new NotFoundException('Restaurant not found');
     }
 
+    const existingDuplicate = await this.prisma.booking.findFirst({
+      where: {
+        userId,
+        restaurantId: dto.restaurantId,
+        bookingDate: dto.bookingDate,
+        timeSlot: dto.timeSlot,
+        status: 'CONFIRMED',
+      },
+    });
+    if (existingDuplicate) {
+      throw new BadRequestException('You already have a confirmed reservation for this time slot');
+    }
+
+    const availableTable = await this.prisma.restaurantTable.findFirst({
+      where: {
+        restaurantId: dto.restaurantId,
+        status: 'AVAILABLE',
+        capacity: { gte: dto.partySize },
+      },
+      orderBy: { capacity: 'asc' },
+    });
+
+    const assignedTableNumber = availableTable?.tableNumber || 'Table 1';
+
     const booking = await this.prisma.booking.create({
       data: {
         userId,
@@ -34,15 +58,15 @@ export class BookingsService {
       },
     });
 
-    // Generate secure time-sensitive encrypted QR code for booking
     const qrResult = await this.qrGeneratorService.generateEncryptedQr({
       bookingId: booking.id,
-      tableNumber: 'Table 1',
+      tableNumber: assignedTableNumber,
       ttlMinutes: 240,
     });
 
     return {
       ...booking,
+      assignedTable: assignedTableNumber,
       qrCodeData: qrResult.encryptedQr,
     };
   }
@@ -61,6 +85,12 @@ export class BookingsService {
     });
     if (!booking) {
       throw new NotFoundException('Booking not found');
+    }
+    if (booking.status === 'CANCELLED') {
+      throw new BadRequestException('Booking is already cancelled');
+    }
+    if (booking.status === 'COMPLETED') {
+      throw new BadRequestException('Completed bookings cannot be cancelled');
     }
 
     return this.prisma.booking.update({

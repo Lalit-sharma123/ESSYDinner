@@ -16,4 +16,14 @@ export class JoinWaitlistDto {
   @IsOptional()
   @IsBoolean()
   isPriority?: boolean;
+
+  @ApiPropertyOptional({ example: 'Outdoor Patio' })
+  @IsOptional()
+  @IsString()
+  seatingPreference?: string;
+
+  @ApiPropertyOptional({ example: 'Birthday celebration' })
+  @IsOptional()
+  @IsString()
+  specialNotes?: string;
 }

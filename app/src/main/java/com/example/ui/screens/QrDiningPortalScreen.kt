@@ -96,6 +96,7 @@ fun QrDiningPortalScreen(
     serviceRequests: List<ServiceRequestEntity>,
     onPlaceOrder: (String, String, Double, Int, String) -> Unit,
     onRequestService: (String, String) -> Unit,
+    onTableScanned: ((String, String) -> Unit)? = null,
     onCheckout: () -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -104,8 +105,8 @@ fun QrDiningPortalScreen(
     var selectedSplitCount by remember { mutableStateOf(2) }
 
     var showScanner by remember { mutableStateOf(false) }
-    var currentTableNumber by remember { mutableStateOf(session?.tableNumber ?: "Table 14") }
-    var currentRestaurantName by remember { mutableStateOf(session?.restaurantName ?: "Aura Fine Dining") }
+    var currentTableNumber by remember(session?.id, session?.tableNumber) { mutableStateOf(session?.tableNumber ?: "Table 14") }
+    var currentRestaurantName by remember(session?.id, session?.restaurantName) { mutableStateOf(session?.restaurantName ?: "Aura Fine Dining") }
 
     if (showScanner) {
         QrCodeScannerView(
@@ -114,6 +115,7 @@ fun QrDiningPortalScreen(
             onScanSuccess = { newTbl, newRest ->
                 currentTableNumber = newTbl
                 currentRestaurantName = newRest
+                onTableScanned?.invoke(newTbl, newRest)
                 showScanner = false
                 selectedTab = 2 // Redirect directly to Service & Bill request menu
             },
@@ -471,7 +473,7 @@ fun QrDiningPortalScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { onRequestService("CALL_WAITER", "Call Waiter to Table 14") },
+                                onClick = { onRequestService("CALL_WAITER", "Call Waiter to $currentTableNumber") },
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
                                 modifier = Modifier.weight(1f).testTag("btn_request_waiter"),
                                 shape = RoundedCornerShape(12.dp)

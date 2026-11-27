@@ -37,6 +37,9 @@ interface RestaurantDao {
     @Query("SELECT * FROM restaurants WHERE id = :id")
     fun getRestaurantById(id: String): Flow<RestaurantEntity?>
 
+    @Query("SELECT * FROM restaurants WHERE id = :id LIMIT 1")
+    suspend fun getRestaurantByIdSync(id: String): RestaurantEntity?
+
     @Query("SELECT COUNT(*) FROM restaurants")
     suspend fun getRestaurantCount(): Int
 
@@ -109,7 +112,7 @@ interface WalletDao {
 
 @Dao
 interface ReviewDao {
-    @Query("SELECT * FROM reviews WHERE restaurantId = :restaurantId ORDER BY dateString DESC")
+    @Query("SELECT * FROM reviews WHERE restaurantId = :restaurantId ORDER BY createdAtTimestamp DESC")
     fun getReviewsForRestaurant(restaurantId: String): Flow<List<ReviewEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -160,6 +163,9 @@ interface WaitlistDao {
     @Query("UPDATE waitlist_entries SET status = :status, notifiedAtTimestamp = :notifiedAt, expiresAtTimestamp = :expiresAt WHERE id = :id")
     suspend fun notifyWaitlistCustomer(id: String, status: String, notifiedAt: Long, expiresAt: Long)
 
+    @Query("SELECT * FROM waitlist_entries WHERE id = :id LIMIT 1")
+    suspend fun getWaitlistById(id: String): WaitlistEntity?
+
     @Query("UPDATE waitlist_entries SET status = :status, acceptedAtTimestamp = :acceptedAt WHERE id = :id")
     suspend fun updateWaitlistStatus(id: String, status: String, acceptedAt: Long = System.currentTimeMillis())
 }
@@ -174,6 +180,9 @@ interface DiningSessionDao {
 
     @Query("UPDATE dining_sessions SET status = 'CHECKED_OUT', isPaid = 1 WHERE id = :sessionId")
     suspend fun checkoutSession(sessionId: String)
+
+    @Query("UPDATE dining_sessions SET restaurantName = :restaurantName, tableNumber = :tableNumber WHERE id = :sessionId")
+    suspend fun updateSessionLocation(sessionId: String, restaurantName: String, tableNumber: String)
 }
 
 @Dao
@@ -213,6 +222,9 @@ interface StaffTaskDao {
 
     @Query("SELECT * FROM staff_tasks WHERE taskStatus = :status ORDER BY createdAtTimestamp DESC")
     fun getTasksByStatus(status: String): Flow<List<StaffTaskEntity>>
+
+    @Query("SELECT * FROM staff_tasks WHERE id = :id LIMIT 1")
+    suspend fun getTaskById(id: String): StaffTaskEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTask(task: StaffTaskEntity)

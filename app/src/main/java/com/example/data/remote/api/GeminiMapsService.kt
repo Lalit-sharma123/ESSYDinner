@@ -40,31 +40,15 @@ object GeminiMapsService {
         // Check if API key is invalid or placeholder
         if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
             return@withContext MapsGroundedResponse(
-                answerText = "📍 **Google Maps Grounded AI Suggestions** (Location: $currentLocation)\n\n" +
-                        "1. **Aroma Ristorante & Pizzeria** (4.8 ★ · 210 reviews)\n" +
-                        "   • *Address*: 142 W 44th St, $currentLocation\n" +
-                        "   • *Status*: Open now · Closes 11:00 PM\n" +
-                        "   • *Highlights*: Outdoor patio seating, wood-fired pizza, extensive wine list.\n\n" +
-                        "2. **The Golden Spoon Fine Dining** (4.7 ★ · 185 reviews)\n" +
-                        "   • *Address*: 580 5th Ave, $currentLocation\n" +
-                        "   • *Status*: Open now · Closes 10:30 PM\n" +
-                        "   • *Highlights*: Valet parking available, Chef's tasting menu, private dining rooms.\n\n" +
-                        "3. **Saffron Lounge & Grill** (4.6 ★ · 140 reviews)\n" +
-                        "   • *Address*: 89 7th Ave, $currentLocation\n" +
-                        "   • *Status*: Open now · Closes 12:00 AM\n" +
-                        "   • *Highlights*: Rooftop terrace, craft cocktails, live jazz on weekends.",
-                places = listOf(
-                    GroundingPlace("Aroma Ristorante & Pizzeria", "142 W 44th St, $currentLocation", 4.8, "https://maps.google.com/?q=Aroma+Ristorante+142+W+44th+St+$currentLocation", 210),
-                    GroundingPlace("The Golden Spoon Fine Dining", "580 5th Ave, $currentLocation", 4.7, "https://maps.google.com/?q=The+Golden+Spoon+580+5th+Ave+$currentLocation", 185),
-                    GroundingPlace("Saffron Lounge & Grill", "89 7th Ave, $currentLocation", 4.6, "https://maps.google.com/?q=Saffron+Lounge+89+7th+Ave+$currentLocation", 140)
-                ),
-                searchQueries = listOf("restaurants near $currentLocation", "top rated dining $currentLocation"),
-                isGrounded = true
+                answerText = "Google Maps grounding is unavailable because GEMINI_API_KEY is not configured. Configure GEMINI_API_KEY in AI Studio Secrets or use Standard DB search for $currentLocation.",
+                places = emptyList(),
+                searchQueries = emptyList(),
+                isGrounded = false
             )
         }
 
         try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=$apiKey"
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent"
 
             val jsonBody = JSONObject().apply {
                 put("contents", JSONArray().apply {
@@ -86,15 +70,17 @@ object GeminiMapsService {
 
             val request = Request.Builder()
                 .url(url)
+                .addHeader("x-goog-api-key", apiKey)
                 .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            val response = NetworkClient.okHttpClient.newCall(request).execute()
-            val responseString = response.body?.string() ?: ""
+            val (isSuccessful, httpCode, responseString) = NetworkClient.okHttpClient.newCall(request).execute().use { response ->
+                Triple(response.isSuccessful, response.code, response.body?.string() ?: "")
+            }
 
-            if (!response.isSuccessful || responseString.isEmpty()) {
+            if (!isSuccessful || responseString.isEmpty()) {
                 return@withContext MapsGroundedResponse(
-                    answerText = "Unable to reach Google Maps grounding service (HTTP ${response.code}). Showing cached recommendations for $currentLocation.",
+                    answerText = "Unable to reach Google Maps grounding service (HTTP $httpCode). Please try Standard DB search for $currentLocation.",
                     places = emptyList(),
                     searchQueries = emptyList(),
                     isGrounded = false

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CheckOrderAllergiesDto, ConfirmAllergyWarningDto, CreateIngredientDto, SetUserAllergiesDto } from './dto/allergens.dto';
 
@@ -19,9 +19,44 @@ export const STANDARD_ALLERGENS = [
   { code: 'MOLLUSCS', name: 'Molluscs', description: 'Clams, mussels, oysters, squid, octopus' },
 ];
 
+const ALLERGEN_SYNONYMS: Record<string, string> = {
+  DAIRY: 'MILK',
+  MILK: 'MILK',
+  LACTOSE: 'MILK',
+  PEANUT: 'PEANUTS',
+  PEANUTS: 'PEANUTS',
+  NUTS: 'TREE_NUTS',
+  'TREE NUTS': 'TREE_NUTS',
+  TREE_NUTS: 'TREE_NUTS',
+  WHEAT: 'GLUTEN',
+  GLUTEN: 'GLUTEN',
+  EGGS: 'EGG',
+  EGG: 'EGG',
+  SOYBEANS: 'SOY',
+  SOY: 'SOY',
+  CRUSTACEANS: 'SHELLFISH',
+  SHELLFISH: 'SHELLFISH',
+  FISH: 'FISH',
+};
+
 @Injectable()
 export class AllergensService {
   constructor(private prisma: PrismaService) {}
+
+  private normalizeToken(raw: string): string {
+    const cleaned = raw.trim().toUpperCase();
+    return ALLERGEN_SYNONYMS[cleaned] || cleaned;
+  }
+
+  private tokenizeAllergens(csv: string): Set<string> {
+    const tokens = new Set<string>();
+    for (const part of csv.split(/[,;|/]+/)) {
+      const trimmed = part.trim();
+      if (!trimmed || trimmed.toUpperCase() === 'NONE') continue;
+      tokens.add(this.normalizeToken(trimmed));
+    }
+    return tokens;
+  }
 
   async getAllergenTaxonomy() {
     return STANDARD_ALLERGENS;
@@ -34,20 +69,24 @@ export class AllergensService {
   }
 
   async setUserAllergies(userId: string, dto: SetUserAllergiesDto) {
-    // Delete previous user allergy profiles
-    await this.prisma.userAllergy.deleteMany({
-      where: { userId },
-    });
+    const uniqueAllergens = Array.from(
+      new Set(dto.allergens.map((a) => a.trim()).filter(Boolean)),
+    );
 
-    // Create new allergy entries
-    const entries = dto.allergens.map((alg) => ({
-      userId,
-      allergenName: alg,
-      severity: 'HIGH',
-    }));
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userAllergy.deleteMany({
+        where: { userId },
+      });
 
-    await this.prisma.userAllergy.createMany({
-      data: entries,
+      if (uniqueAllergens.length > 0) {
+        await tx.userAllergy.createMany({
+          data: uniqueAllergens.map((alg) => ({
+            userId,
+            allergenName: alg,
+            severity: 'HIGH',
+          })),
+        });
+      }
     });
 
     return this.getUserAllergies(userId);
@@ -74,12 +113,16 @@ export class AllergensService {
     if (userAllergies.length === 0) {
       return {
         safe: true,
+        hasConflict: false,
         warnings: [],
         conflictingItems: [],
       };
     }
 
-    const userAllergenNames = userAllergies.map((a) => a.allergenName.toUpperCase());
+    const userAllergenPairs = userAllergies.map((a) => ({
+      raw: a.allergenName.trim().toUpperCase(),
+      normalized: this.normalizeToken(a.allergenName),
+    }));
 
     const menuItems = await this.prisma.menuItem.findMany({
       where: { id: { in: dto.menuItemIds } },
@@ -93,17 +136,17 @@ export class AllergensService {
     const warnings: { menuItemId: string; itemName: string; matchedAllergens: string[] }[] = [];
 
     for (const item of menuItems) {
-      const itemAllergensStr = item.allergensCsv || '';
-      const ingredientAllergensStr = item.ingredients
-        .map((i) => i.ingredient.allergensCsv)
-        .join(', ');
-
-      const combinedAllergenStr = `${itemAllergensStr}, ${ingredientAllergensStr}`.toUpperCase();
+      const itemTokens = this.tokenizeAllergens(item.allergensCsv || '');
+      for (const ing of item.ingredients) {
+        for (const tok of this.tokenizeAllergens(ing.ingredient.allergensCsv || '')) {
+          itemTokens.add(tok);
+        }
+      }
 
       const matched: string[] = [];
-      for (const alg of userAllergenNames) {
-        if (combinedAllergenStr.includes(alg)) {
-          matched.push(alg);
+      for (const userAlg of userAllergenPairs) {
+        if (itemTokens.has(userAlg.normalized) || itemTokens.has(userAlg.raw)) {
+          matched.push(userAlg.raw);
         }
       }
 
@@ -121,7 +164,7 @@ export class AllergensService {
     return {
       safe: !hasConflict,
       hasConflict,
-      userAllergies: userAllergenNames,
+      userAllergies: userAllergenPairs.map((u) => u.raw),
       warnings,
       conflictingItemsCount: warnings.length,
       warningMessage: hasConflict

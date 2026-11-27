@@ -42,7 +42,7 @@ import com.example.ui.theme.GoldPrimary
 fun OffersHubScreen(
     offers: List<OfferEntity>,
     restaurants: List<RestaurantEntity>,
-    onBookWithOffer: (RestaurantEntity) -> Unit
+    onBookWithOffer: (RestaurantEntity, OfferEntity) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -122,7 +122,7 @@ fun OffersHubScreen(
 
                         if (associatedRest != null) {
                             Button(
-                                onClick = { onBookWithOffer(associatedRest) },
+                                onClick = { onBookWithOffer(associatedRest, offer) },
                                 colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()

@@ -127,46 +127,83 @@ export class TablesService {
   }
 
   async mergeTables(dto: MergeTablesDto) {
-    const primary = await this.prisma.restaurantTable.findUnique({ where: { id: dto.primaryTableId } });
-    const secondary = await this.prisma.restaurantTable.findUnique({ where: { id: dto.secondaryTableId } });
-
-    if (!primary || !secondary) {
-      throw new NotFoundException('One or both tables not found for merge');
+    if (dto.primaryTableId === dto.secondaryTableId) {
+      throw new BadRequestException('Cannot merge a table with itself');
     }
 
-    const updatedPrimary = await this.prisma.restaurantTable.update({
-      where: { id: dto.primaryTableId },
-      data: {
-        capacity: primary.capacity + secondary.capacity,
-        mergedWith: secondary.tableNumber,
-      },
+    const updatedPrimary = await this.prisma.$transaction(async (tx) => {
+      const primary = await tx.restaurantTable.findUnique({ where: { id: dto.primaryTableId } });
+      const secondary = await tx.restaurantTable.findUnique({ where: { id: dto.secondaryTableId } });
+
+      if (!primary || !secondary) {
+        throw new NotFoundException('One or both tables not found for merge');
+      }
+      if (primary.restaurantId !== secondary.restaurantId) {
+        throw new BadRequestException('Tables belong to different restaurants');
+      }
+
+      const updated = await tx.restaurantTable.update({
+        where: { id: dto.primaryTableId },
+        data: {
+          capacity: primary.capacity + secondary.capacity,
+          mergedWith: secondary.tableNumber,
+        },
+      });
+
+      await tx.restaurantTable.update({
+        where: { id: dto.secondaryTableId },
+        data: {
+          status: TableStatus.BLOCKED,
+          mergedWith: primary.tableNumber,
+        },
+      });
+
+      return updated;
     });
 
-    await this.prisma.restaurantTable.update({
-      where: { id: dto.secondaryTableId },
-      data: {
-        status: TableStatus.BLOCKED,
-        mergedWith: primary.tableNumber,
-      },
-    });
-
-    this.eventsGateway.notifyTableUpdated(primary.restaurantId, 'table.updated', updatedPrimary);
+    this.eventsGateway.notifyTableUpdated(updatedPrimary.restaurantId, 'table.updated', updatedPrimary);
     return updatedPrimary;
   }
 
   async unmergeTable(tableId: string) {
-    const table = await this.prisma.restaurantTable.findUnique({ where: { id: tableId } });
-    if (!table) throw new NotFoundException('Table not found');
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const table = await tx.restaurantTable.findUnique({ where: { id: tableId } });
+      if (!table) throw new NotFoundException('Table not found');
 
-    const updated = await this.prisma.restaurantTable.update({
-      where: { id: tableId },
-      data: {
-        mergedWith: '',
-        status: TableStatus.AVAILABLE,
-      },
+      if (table.mergedWith) {
+        const companion = await tx.restaurantTable.findFirst({
+          where: {
+            restaurantId: table.restaurantId,
+            tableNumber: table.mergedWith,
+          },
+        });
+        if (companion) {
+          await tx.restaurantTable.update({
+            where: { id: companion.id },
+            data: {
+              mergedWith: '',
+              status: TableStatus.AVAILABLE,
+            },
+          });
+          if (table.capacity > companion.capacity) {
+            await tx.restaurantTable.update({
+              where: { id: table.id },
+              data: { capacity: table.capacity - companion.capacity },
+            });
+          }
+        }
+      }
+
+      return tx.restaurantTable.update({
+        where: { id: tableId },
+        data: {
+          mergedWith: '',
+          status: TableStatus.AVAILABLE,
+        },
+      });
     });
 
-    this.eventsGateway.notifyTableUpdated(table.restaurantId, 'table.updated', updated);
+    this.eventsGateway.notifyTableUpdated(updated.restaurantId, 'table.updated', updated);
     return updated;
   }
 

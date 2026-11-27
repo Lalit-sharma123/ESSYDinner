@@ -39,7 +39,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +70,22 @@ fun DigitalMenuBuilderScreen(
     onAddAddon: (String, String, Double) -> Unit,
     onBackClick: () -> Unit
 ) {
-    var selectedItem by remember { mutableStateOf(menuItems.firstOrNull()) }
+    var selectedItem by remember(menuItems) { mutableStateOf(menuItems.firstOrNull()) }
+    LaunchedEffect(menuItems) {
+        if (selectedItem == null || menuItems.none { it.id == selectedItem?.id }) {
+            selectedItem = menuItems.firstOrNull()
+        }
+    }
+    var selectedMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            selectedMediaUri = uri
+            statusBanner = "Media attached for ${selectedItem?.name ?: "dish"}"
+        }
+    }
 
     var calories by remember { mutableStateOf("520") }
     var protein by remember { mutableStateOf("16.5") }
@@ -189,17 +210,31 @@ fun DigitalMenuBuilderScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(90.dp)
-                                    .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-                                onClick = { }
+                                    .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                    .testTag("btn_pick_dish_media"),
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                    )
+                                }
                             ) {
                                 Column(
                                     modifier = Modifier.fillMaxSize(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = GoldPrimary)
-                                    Text("Add High-Res Image / 360 Spin Video", fontSize = 11.sp, color = Color.Gray)
+                                    Icon(imageVector = Icons.Default.Add, contentDescription = "Attach Media", tint = GoldPrimary)
+                                    Text(
+                                        text = selectedMediaUri?.lastPathSegment?.let { "Selected: $it" }
+                                            ?: "Add High-Res Image / Video",
+                                        fontSize = 11.sp,
+                                        color = if (selectedMediaUri != null) GoldPrimary else Color.Gray
+                                    )
                                 }
+                            }
+                            statusBanner?.let { msg ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(text = msg, fontSize = 11.sp, color = Color(0xFF10B981))
                             }
                         }
                     }
@@ -245,6 +280,35 @@ fun DigitalMenuBuilderScreen(
                                     value = carbs,
                                     onValueChange = { carbs = it },
                                     label = { Text("Carbs (g)", fontSize = 10.sp) },
+                                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = fat,
+                                    onValueChange = { fat = it },
+                                    label = { Text("Fat (g)", fontSize = 10.sp) },
+                                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = spicyLevel,
+                                    onValueChange = { spicyLevel = it },
+                                    label = { Text("Spice (0-3)", fontSize = 10.sp) },
+                                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = prepTime,
+                                    onValueChange = { prepTime = it },
+                                    label = { Text("Prep (min)", fontSize = 10.sp) },
                                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
                                     modifier = Modifier.weight(1f)
                                 )
@@ -325,6 +389,7 @@ fun DigitalMenuBuilderScreen(
                                 onClick = {
                                     if (variantName.isNotBlank()) {
                                         onAddVariant(currentItem.id, variantName, variantPrice.toDoubleOrNull() ?: 0.0)
+                                        statusBanner = "Variant '$variantName' added"
                                         variantName = ""
                                         variantPrice = ""
                                     }
@@ -336,6 +401,45 @@ fun DigitalMenuBuilderScreen(
                                     .padding(top = 8.dp)
                             ) {
                                 Text("Add Variant Option", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = addonName,
+                                    onValueChange = { addonName = it },
+                                    label = { Text("Add-on (e.g. Truffle Dip)", fontSize = 11.sp) },
+                                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                                    modifier = Modifier.weight(1.5f)
+                                )
+                                OutlinedTextField(
+                                    value = addonPrice,
+                                    onValueChange = { addonPrice = it },
+                                    label = { Text("Price ($)", fontSize = 11.sp) },
+                                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    if (addonName.isNotBlank()) {
+                                        onAddAddon(currentItem.id, addonName, addonPrice.toDoubleOrNull() ?: 0.0)
+                                        statusBanner = "Add-on '$addonName' added"
+                                        addonName = ""
+                                        addonPrice = ""
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .testTag("btn_add_addon")
+                            ) {
+                                Text("Add Custom Add-on", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

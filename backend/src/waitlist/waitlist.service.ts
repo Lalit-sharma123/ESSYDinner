@@ -45,6 +45,8 @@ export class WaitlistService {
         restaurantId: dto.restaurantId,
         restaurantName: restaurant.name,
         partySize: dto.partySize,
+        seatingPreference: dto.seatingPreference || '',
+        specialNotes: dto.specialNotes || '',
         queuePosition,
         estWaitMins,
         isPriority: isPriorityUser,

@@ -2,6 +2,7 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -142,6 +143,18 @@ fun DineReserveAppContent(viewModel: DineReserveViewModel) {
     val detailOffers by viewModel.detailOffers.collectAsStateWithLifecycle()
     val detailReviews by viewModel.detailReviews.collectAsStateWithLifecycle()
 
+    BackHandler(enabled = currentMode != AppRoleMode.CUSTOMER || currentScreen != CustomerScreen.HOME) {
+        if (currentMode != AppRoleMode.CUSTOMER) {
+            viewModel.setAppMode(AppRoleMode.CUSTOMER)
+        } else {
+            val target = when (currentScreen) {
+                CustomerScreen.BOOKING_FLOW -> CustomerScreen.RESTAURANT_DETAIL
+                else -> CustomerScreen.HOME
+            }
+            viewModel.navigateToScreen(target)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopRoleHeaderBar(
@@ -235,8 +248,8 @@ fun DineReserveAppContent(viewModel: DineReserveViewModel) {
                                     onSubmitReview = { restId, rating, comment ->
                                         viewModel.submitReview(restId, rating, comment)
                                     },
-                                    onJoinWaitlist = { restId, restName, partySize, date, timeSlot ->
-                                        viewModel.joinWaitlist(restId, restName, partySize, date, timeSlot)
+                                    onJoinWaitlist = { restId, restName, partySize, date, timeSlot, seatingPref, notes ->
+                                        viewModel.joinWaitlist(restId, restName, partySize, date, timeSlot, seatingPref, notes)
                                         viewModel.navigateToScreen(CustomerScreen.WAITLIST_HUB)
                                     }
                                 )
@@ -265,7 +278,7 @@ fun DineReserveAppContent(viewModel: DineReserveViewModel) {
                         CustomerScreen.OFFERS_HUB -> OffersHubScreen(
                             offers = activeOffers,
                             restaurants = allRestaurants,
-                            onBookWithOffer = { viewModel.startBooking(it) }
+                            onBookWithOffer = { rest, offer -> viewModel.startBooking(rest, offer) }
                         )
                         CustomerScreen.MEMBERSHIP -> MembershipScreen(
                             currentTier = membershipTier,
@@ -305,6 +318,9 @@ fun DineReserveAppContent(viewModel: DineReserveViewModel) {
                             },
                             onRequestService = { type, note ->
                                 viewModel.requestTableService(type, note)
+                            },
+                            onTableScanned = { tableNumber, restaurantName ->
+                                viewModel.updateScannedSessionTable(tableNumber, restaurantName)
                             },
                             onCheckout = { viewModel.checkoutDiningSession() },
                             onBackClick = { viewModel.navigateToScreen(CustomerScreen.HOME) }

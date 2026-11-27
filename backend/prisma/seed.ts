@@ -36,6 +36,44 @@ async function main() {
     },
   });
 
+  const userStaff = await prisma.user.upsert({
+    where: { email: 'staff@lumina.com' },
+    update: {},
+    create: {
+      id: 'usr_staff_1',
+      email: 'staff@lumina.com',
+      phone: '+1 555-0177',
+      passwordHash,
+      fullName: 'Alex Waiter',
+      role: Role.STAFF,
+    },
+  });
+
+  await prisma.staffStatus.upsert({
+    where: { staffId: userStaff.id },
+    update: {},
+    create: {
+      staffId: userStaff.id,
+      staffName: userStaff.fullName,
+      online: true,
+      busy: false,
+      currentTaskCount: 0,
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'manager@lumina.com' },
+    update: {},
+    create: {
+      id: 'usr_manager_1',
+      email: 'manager@lumina.com',
+      phone: '+1 555-0166',
+      passwordHash,
+      fullName: 'Elena Vance',
+      role: Role.MANAGER,
+    },
+  });
+
   // Create Restaurant
   const restaurant = await prisma.restaurant.upsert({
     where: { id: 'rest_1' },

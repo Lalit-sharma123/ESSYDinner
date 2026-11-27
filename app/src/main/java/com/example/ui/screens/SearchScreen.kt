@@ -319,17 +319,6 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                item {
-                    // Embed Google Maps Grounding Card option at top of standard results as well
-                    GoogleMapsGroundedCard(
-                        currentCity = selectedCity,
-                        mapsGroundedResponse = mapsGroundedResponse,
-                        isSearching = isMapsSearching,
-                        onSearch = { prompt -> onMapsGroundedSearch?.invoke(prompt) },
-                        onClear = { onClearMapsGroundedResponse?.invoke() }
-                    )
-                }
-
                 items(restaurants) { restaurant ->
                     RestaurantCard(
                         restaurant = restaurant,

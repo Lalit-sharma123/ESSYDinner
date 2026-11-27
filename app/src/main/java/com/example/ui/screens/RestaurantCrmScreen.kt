@@ -28,6 +28,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -36,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -196,17 +200,31 @@ fun RestaurantCrmScreen(
                                 }
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = GoldPrimary.copy(alpha = 0.2f)
-                            ) {
-                                Text(
-                                    text = profile.membershipLevel,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GoldPrimary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = GoldPrimary.copy(alpha = 0.2f)
+                                ) {
+                                    Text(
+                                        text = profile.membershipLevel,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        activeProfileForNotes = profile
+                                        noteInputText = profile.specialNotes
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Guest Notes",
+                                        tint = GoldPrimary
+                                    )
+                                }
                             }
                         }
 
@@ -269,5 +287,45 @@ fun RestaurantCrmScreen(
 
             item { Spacer(modifier = Modifier.height(30.dp)) }
         }
+    }
+
+    activeProfileForNotes?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { activeProfileForNotes = null },
+            containerColor = DarkSurface,
+            title = {
+                Text("Guest Notes: ${profile.name}", color = GoldPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                OutlinedTextField(
+                    value = noteInputText,
+                    onValueChange = { noteInputText = it },
+                    label = { Text("Special Guest Notes") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = GoldPrimary,
+                        unfocusedBorderColor = DarkCardBorder,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateNotes(profile.userId, noteInputText)
+                        activeProfileForNotes = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black)
+                ) {
+                    Text("Save Notes", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activeProfileForNotes = null }) {
+                    Text("Cancel", color = Color.LightGray)
+                }
+            }
+        )
     }
 }

@@ -106,7 +106,8 @@ data class ReviewEntity(
     val valueRating: Float,
     val comment: String,
     val ownerReply: String = "",
-    val dateString: String
+    val dateString: String,
+    val createdAtTimestamp: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "favorites")
@@ -143,7 +144,9 @@ data class WaitlistEntity(
     val acceptedAtTimestamp: Long = 0L,
     val createdAtTimestamp: Long = System.currentTimeMillis(),
     val estimatedWaitMinutes: Int = 15,
-    val queuePosition: Int = 1
+    val queuePosition: Int = 1,
+    val seatingPreference: String = "Indoor Main",
+    val specialNotes: String = ""
 )
 
 // --- MODULE 2: QR DINING EXPERIENCE ENTITIES ---

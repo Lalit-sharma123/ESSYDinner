@@ -12,17 +12,24 @@ export class ParkingService {
   ) {}
 
   async createParkingLot(dto: CreateParkingLotDto) {
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: dto.restaurantId },
+    });
+    if (!restaurant) {
+      throw new NotFoundException(`Restaurant ${dto.restaurantId} not found`);
+    }
+
+    const capacity = dto.totalCapacity || 20;
     const lot = await this.prisma.parkingLot.create({
       data: {
         restaurantId: dto.restaurantId,
         lotName: dto.lotName,
-        totalCapacity: dto.totalCapacity || 20,
+        totalCapacity: capacity,
       },
       include: { slots: true },
     });
 
-    // Auto-generate default parking slots if needed
-    const slotsData = Array.from({ length: dto.totalCapacity || 10 }).map((_, i) => ({
+    const slotsData = Array.from({ length: capacity }).map((_, i) => ({
       lotId: lot.id,
       slotNumber: `P-${(i + 1).toString().padStart(2, '0')}`,
       slotType: i === 0 ? 'ACCESSIBLE' : i === 1 ? 'EV_CHARGING' : i === 2 ? 'VIP' : 'STANDARD',
@@ -40,6 +47,13 @@ export class ParkingService {
   }
 
   async getParkingLots(restaurantId: string) {
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+    });
+    if (!restaurant) {
+      throw new NotFoundException(`Restaurant ${restaurantId} not found`);
+    }
+
     const lots = await this.prisma.parkingLot.findMany({
       where: { restaurantId },
       include: {
@@ -50,8 +64,7 @@ export class ParkingService {
     });
 
     if (lots.length === 0) {
-      // Auto create a default parking lot for seamless UX
-      return [await this.createParkingLot({ restaurantId, lotName: 'Restaurant Valet & Guest Parking', totalCapacity: 12 })];
+      return [];
     }
 
     return lots.map((lot) => {

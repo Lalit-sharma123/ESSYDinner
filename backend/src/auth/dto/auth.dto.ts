@@ -32,12 +32,21 @@ export class LoginDto {
   password: string;
 }
 
+export class RequestOtpDto {
+  @ApiProperty({ example: '+1 555-0192' })
+  @IsString()
+  @IsNotEmpty()
+  phone: string;
+}
+
 export class PhoneOtpDto {
   @ApiProperty({ example: '+1 555-0192' })
   @IsString()
+  @IsNotEmpty()
   phone: string;
 
-  @ApiProperty({ example: '123456' })
+  @ApiProperty({ example: '482910' })
   @IsString()
+  @IsNotEmpty()
   otp: string;
 }

@@ -1,7 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../sockets/events.gateway';
 import { AddPreferenceDto, CreateVipProfileDto, RecordVipCheckInDto } from './dto/vip.dto';
+
+const PRIVILEGED_ROLES: Role[] = [
+  Role.STAFF,
+  Role.MANAGER,
+  Role.RESTAURANT_OWNER,
+  Role.ADMIN,
+];
 
 @Injectable()
 export class VipService {
@@ -10,10 +18,21 @@ export class VipService {
     private eventsGateway: EventsGateway,
   ) {}
 
-  async getVipProfile(userId: string) {
+  async getVipProfile(userId: string, actor?: { id: string; role: Role }) {
+    if (actor && !PRIVILEGED_ROLES.includes(actor.role) && actor.id !== userId) {
+      throw new ForbiddenException('You can only view your own profile');
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: {
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        fullName: true,
+        role: true,
+        membershipTier: true,
+        rewardPoints: true,
         vipProfile: true,
         preferences: true,
         userAllergies: true,
@@ -23,40 +42,21 @@ export class VipService {
 
     if (!user) throw new NotFoundException('User not found');
 
-    if (!user.vipProfile) {
-      // Auto initialize VIP profile for seamless demo
-      const vipProfile = await this.prisma.vipProfile.create({
-        data: {
-          userId,
-          tier: 'PLATINUM_VIP',
-          visitCount: 14,
-          lifetimeSpend: 1850.0,
-          favoriteDish: 'Truffle Tagliatelle & Wagyu Steak',
-          favoriteTable: 'Table 4 (Window Booth)',
-          allergies: 'Peanuts',
-          specialRequests: 'Prefers quiet booth and sparkling water on arrival',
-        },
-      });
-
-      return {
-        user,
-        vipProfile,
-        preferences: user.preferences,
-        allergies: user.userAllergies,
-        visitHistories: user.visitHistories,
-      };
-    }
+    const { vipProfile, preferences, userAllergies, visitHistories, ...safeUser } = user;
 
     return {
-      user,
-      vipProfile: user.vipProfile,
-      preferences: user.preferences,
-      allergies: user.userAllergies,
-      visitHistories: user.visitHistories,
+      user: safeUser,
+      vipProfile: vipProfile || null,
+      preferences,
+      allergies: userAllergies,
+      visitHistories,
     };
   }
 
   async upsertVipProfile(dto: CreateVipProfileDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+    if (!user) throw new NotFoundException('User not found');
+
     return this.prisma.vipProfile.upsert({
       where: { userId: dto.userId },
       create: {
@@ -90,20 +90,29 @@ export class VipService {
 
   async recordVipArrivalAndRecognize(dto: RecordVipCheckInDto) {
     const profileData = await this.getVipProfile(dto.userId);
-    const { user, vipProfile, preferences, allergies, visitHistories } = profileData;
+    const { user, preferences, allergies, visitHistories } = profileData;
 
-    // Record visit history entry
+    const vipProfile =
+      profileData.vipProfile ??
+      (await this.prisma.vipProfile.create({
+        data: {
+          userId: dto.userId,
+          tier: user.membershipTier || 'STANDARD',
+          visitCount: 0,
+          lifetimeSpend: 0.0,
+        },
+      }));
+
     const visit = await this.prisma.visitHistory.create({
       data: {
         userId: dto.userId,
         restaurantId: dto.restaurantId,
         tableNumber: dto.tableNumber || 'Table 4',
         spendAmount: 0.0,
-        notes: `Automated VIP Recognition on Arrival - Table ${dto.tableNumber || '4'}`,
+        notes: `Check-in Arrival - Table ${dto.tableNumber || '4'}`,
       },
     });
 
-    // Update VIP profile visit count & spend
     await this.prisma.vipProfile.update({
       where: { userId: dto.userId },
       data: {
@@ -111,8 +120,10 @@ export class VipService {
       },
     });
 
+    const isVip = ['VIP', 'GOLD', 'PLATINUM', 'PLATINUM_VIP'].includes(vipProfile.tier.toUpperCase());
+
     const vipAlert = {
-      isVip: true,
+      isVip,
       userId: user.id,
       customerName: user.fullName,
       email: user.email,
@@ -130,7 +141,6 @@ export class VipService {
       arrivedAt: new Date(),
     };
 
-    // Socket real-time alert to staff dashboard
     this.eventsGateway.notifyVipArrived(dto.restaurantId, vipAlert);
 
     return {

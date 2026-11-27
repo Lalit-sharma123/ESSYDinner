@@ -17,9 +17,8 @@ interface DineReserveApiService {
 
     @GET("api/v1/restaurants")
     suspend fun getRestaurants(
-        @Query("query") query: String? = null,
-        @Query("cuisine") cuisine: String? = null,
-        @Query("tag") categoryTag: String? = null
+        @Query("search") search: String? = null,
+        @Query("cuisine") cuisine: String? = null
     ): Response<ApiResponse<List<RestaurantDto>>>
 
     @GET("api/v1/restaurants/{id}")

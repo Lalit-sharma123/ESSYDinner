@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -309,7 +310,7 @@ fun ManagerTaskQueueCard(
                     OutlinedButton(
                         onClick = { showStaffMenu = true },
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(32.dp).testTag("btn_reassign_${task.id}")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("btn_reassign_${task.id}")
                     ) {
                         Icon(imageVector = Icons.Default.AssignmentInd, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))

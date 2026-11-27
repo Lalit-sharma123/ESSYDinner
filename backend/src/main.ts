@@ -34,7 +34,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('swagger', app, document);
 
-  const preferredPort = parseInt(process.env.BACKEND_PORT || '3000', 10);
+  const preferredPort = parseInt(process.env.PORT || process.env.BACKEND_PORT || '3000', 10);
   let port = preferredPort;
 
   try {

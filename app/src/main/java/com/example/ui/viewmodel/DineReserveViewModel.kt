@@ -23,6 +23,7 @@ import com.example.data.model.StaffTaskEntity
 import com.example.data.model.WaitlistEntity
 import com.example.data.repository.DineReserveRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 enum class AppRoleMode {
@@ -54,7 +58,7 @@ data class BookingDraft(
     val restaurantName: String = "",
     val restaurantAddress: String = "",
     val guestCount: Int = 2,
-    val bookingDate: String = "2026-08-01",
+    val bookingDate: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
     val bookingTimeSlot: String = "07:30 PM",
     val occasion: String = "Casual Dining",
     val seatingPref: String = "Standard Table",
@@ -146,15 +150,26 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
 
     private val _waitlistCountdownSeconds = MutableStateFlow(300) // 5 minutes
     val waitlistCountdownSeconds: StateFlow<Int> = _waitlistCountdownSeconds.asStateFlow()
+    private var waitlistTimerJob: Job? = null
 
     // --- MODULE 2: QR DINING STATE ---
     val activeDiningSession: StateFlow<DiningSessionEntity?> = repository.activeDiningSession
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val activeSessionOrders: StateFlow<List<DiningOrderItemEntity>> = repository.getOrdersForSession("ds_active")
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeSessionOrders: StateFlow<List<DiningOrderItemEntity>> = activeDiningSession
+        .flatMapLatest { session ->
+            if (session != null) repository.getOrdersForSession(session.id)
+            else flowOf(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val activeSessionRequests: StateFlow<List<ServiceRequestEntity>> = repository.getServiceRequestsForSession("ds_active")
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeSessionRequests: StateFlow<List<ServiceRequestEntity>> = activeDiningSession
+        .flatMapLatest { session ->
+            if (session != null) repository.getServiceRequestsForSession(session.id)
+            else flowOf(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allStaffTasks: StateFlow<List<StaffTaskEntity>> = repository.allStaffTasks
@@ -304,20 +319,21 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
         _currentScreen.value = CustomerScreen.RESTAURANT_DETAIL
     }
 
-    fun startBooking(restaurant: RestaurantEntity) {
+    fun startBooking(restaurant: RestaurantEntity, offer: OfferEntity? = null) {
         _selectedRestaurantId.value = restaurant.id
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         _bookingDraft.value = BookingDraft(
             restaurantId = restaurant.id,
             restaurantName = restaurant.name,
             restaurantAddress = restaurant.address,
             guestCount = 2,
-            bookingDate = "2026-08-01",
+            bookingDate = today,
             bookingTimeSlot = "07:30 PM",
             occasion = "Casual Dining",
             seatingPref = "Standard Table",
             specialRequests = "",
-            selectedOfferTitle = "FLAT ${restaurant.maxDiscountPercent}% OFF on Food Bill",
-            discountPercent = restaurant.maxDiscountPercent,
+            selectedOfferTitle = offer?.title ?: "FLAT ${restaurant.maxDiscountPercent}% OFF on Food Bill",
+            discountPercent = offer?.discountPercent ?: restaurant.maxDiscountPercent,
             estimatedCostForTwo = restaurant.avgCostForTwo.toDouble()
         )
         _currentScreen.value = CustomerScreen.BOOKING_FLOW
@@ -349,7 +365,7 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
     fun confirmBooking() {
         viewModelScope.launch {
             val draft = _bookingDraft.value
-            val totalBill = draft.estimatedCostForTwo
+            val totalBill = draft.estimatedCostForTwo * (draft.guestCount / 2.0)
             val discountAmt = totalBill * (draft.discountPercent / 100.0)
             val bookingCode = "#DR-${(1000..9999).random()}"
             val bookingId = "b_${UUID.randomUUID().toString().take(8)}"
@@ -397,7 +413,8 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
     }
 
     fun setCategoryTag(tag: String?) {
-        _selectedCategoryTag.value = if (_selectedCategoryTag.value == tag) null else tag
+        val normalized = tag?.takeIf { it.isNotBlank() }
+        _selectedCategoryTag.value = if (normalized == null || _selectedCategoryTag.value == normalized) null else normalized
     }
 
     fun toggleFilter(filterName: String) {
@@ -497,6 +514,7 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
     }
 
     fun addWalletFunds(amount: Double) {
+        if (amount <= 0.0) return
         viewModelScope.launch {
             repository.addWalletFunds(amount)
         }
@@ -513,10 +531,19 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
     }
 
     // --- MODULE 1 ACTIONS: WAITLIST ---
-    fun joinWaitlist(restaurantId: String, restaurantName: String, guestCount: Int, date: String, timeSlot: String) {
+    fun joinWaitlist(
+        restaurantId: String,
+        restaurantName: String,
+        guestCount: Int,
+        date: String,
+        timeSlot: String,
+        seatingPreference: String = "Indoor Main",
+        specialNotes: String = ""
+    ) {
         viewModelScope.launch {
+            val entryId = "wl_${UUID.randomUUID().toString().take(6)}"
             val entry = WaitlistEntity(
-                id = "wl_${UUID.randomUUID().toString().take(6)}",
+                id = entryId,
                 restaurantId = restaurantId,
                 restaurantName = restaurantName,
                 userId = "usr_current",
@@ -528,20 +555,24 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
                 status = "NOTIFIED",
                 expiresAtTimestamp = System.currentTimeMillis() + 300_000L,
                 notifiedAtTimestamp = System.currentTimeMillis(),
-                queuePosition = 1
+                queuePosition = 1,
+                seatingPreference = seatingPreference,
+                specialNotes = specialNotes
             )
             repository.joinWaitlist(entry)
-            startWaitlistTimer()
+            startWaitlistTimer(entryId)
         }
     }
 
-    private fun startWaitlistTimer() {
+    private fun startWaitlistTimer(waitlistId: String) {
+        waitlistTimerJob?.cancel()
         _waitlistCountdownSeconds.value = 300
-        viewModelScope.launch {
+        waitlistTimerJob = viewModelScope.launch {
             while (_waitlistCountdownSeconds.value > 0) {
                 delay(1000L)
                 _waitlistCountdownSeconds.value -= 1
             }
+            repository.expireWaitlist(waitlistId)
         }
     }
 
@@ -569,13 +600,20 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
 
     fun placeDiningOrder(menuItemId: String, itemName: String, price: Double, quantity: Int, notes: String) {
         viewModelScope.launch {
-            repository.placeDiningOrder("ds_active", menuItemId, itemName, price, quantity, notes)
+            val sessionId = activeDiningSession.value?.id ?: "ds_active"
+            repository.placeDiningOrder(sessionId, menuItemId, itemName, price, quantity, notes)
         }
     }
 
     fun requestTableService(requestType: String, note: String) {
         viewModelScope.launch {
-            repository.requestService("ds_active", "Table 14", requestType, note)
+            val session = activeDiningSession.value
+            repository.requestService(
+                sessionId = session?.id ?: "ds_active",
+                tableNumber = session?.tableNumber ?: "Table 14",
+                requestType = requestType,
+                note = note
+            )
         }
     }
 
@@ -587,15 +625,23 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
         priority: String = "NORMAL"
     ) {
         viewModelScope.launch {
+            val session = activeDiningSession.value
             repository.requestService(
-                sessionId = "ds_active",
-                tableNumber = "Table 14 (Window)",
+                sessionId = session?.id ?: "ds_active",
+                tableNumber = session?.tableNumber ?: "Table 14 (Window)",
                 requestType = requestType,
                 note = note,
                 itemsSummary = itemsSummary,
                 quantity = quantity,
                 priority = priority
             )
+        }
+    }
+
+    fun updateScannedSessionTable(tableNumber: String, restaurantName: String) {
+        viewModelScope.launch {
+            val sessionId = activeDiningSession.value?.id ?: "ds_active"
+            repository.updateSessionLocation(sessionId, restaurantName, tableNumber)
         }
     }
 
@@ -613,7 +659,8 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
 
     fun checkoutDiningSession() {
         viewModelScope.launch {
-            repository.checkoutDiningSession("ds_active")
+            val sessionId = activeDiningSession.value?.id ?: "ds_active"
+            repository.checkoutDiningSession(sessionId)
             _currentScreen.value = CustomerScreen.HOME
         }
     }
@@ -679,6 +726,7 @@ class DineReserveViewModel(private val repository: DineReserveRepository) : View
 
     // --- MODULE 5 ACTIONS: CORPORATE DINING ---
     fun addCorporateWalletFunds(amount: Double) {
+        if (amount <= 0.0) return
         viewModelScope.launch {
             repository.addCorporateFunds("comp_1", amount)
         }

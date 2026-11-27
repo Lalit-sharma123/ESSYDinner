@@ -1,12 +1,15 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { Role } from '@prisma/client';
 import { CrowdHeatmapService } from './crowd-heatmap.service';
 import { UpdateHourlyTrafficDto } from './dto/crowd.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { RbacGuard } from '../common/guards/rbac.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 
 @ApiTags('Crowd Heat Map & Traffic Analytics')
 @Controller('api/v1/analytics/crowd')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RbacGuard)
 @ApiBearerAuth()
 export class CrowdHeatmapController {
   constructor(private readonly crowdService: CrowdHeatmapService) {}
@@ -23,6 +26,7 @@ export class CrowdHeatmapController {
   }
 
   @Post('traffic')
+  @Roles(Role.STAFF, Role.MANAGER, Role.RESTAURANT_OWNER, Role.ADMIN)
   @ApiOperation({ summary: 'Record or update hourly traffic for analytics prediction engine' })
   async recordHourlyTraffic(@Body() dto: UpdateHourlyTrafficDto) {
     return this.crowdService.recordHourlyTraffic(dto);

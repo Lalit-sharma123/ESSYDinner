@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateServiceRequestDto, TaskStatusEnum } from './service-request.dto';
 
@@ -7,60 +7,87 @@ export class ServiceRequestRepository {
   constructor(private prisma: PrismaService) {}
 
   async createServiceRequest(dto: CreateServiceRequestDto) {
-    const restaurantId = dto.restaurantId || 'rest_1';
-    const tableNumber = dto.tableNumber || 'T-01';
+    const session = await this.prisma.diningSession.findUnique({
+      where: { id: dto.diningSessionId },
+    });
+    if (!session) {
+      throw new NotFoundException(`Dining session ${dto.diningSessionId} not found`);
+    }
+
+    const restaurantId = dto.restaurantId || session.restaurantId;
+    const tableNumber = dto.tableNumber || session.tableNumber || 'T-01';
     const priority = dto.priority || 'NORMAL';
     const notes = dto.notes || '';
+    const bookingId = dto.bookingId?.trim() ? dto.bookingId.trim() : null;
+    const customerId = dto.customerId?.trim() ? dto.customerId.trim() : session.userId || null;
 
-    // Create ServiceRequest
-    const req = await this.prisma.serviceRequest.create({
-      data: {
-        restaurantId,
-        bookingId: dto.bookingId || '',
-        sessionId: dto.diningSessionId,
-        customerId: dto.customerId || '',
-        tableId: dto.tableId || '',
-        tableNumber,
-        requestType: dto.requestType as any,
-        status: 'PENDING' as any,
-        priority,
-        note: notes,
-        items: dto.items && dto.items.length > 0
-          ? {
-              create: dto.items.map(item => ({
-                menuItemId: item.menuItemId || '',
-                itemName: item.itemName,
-                quantity: item.quantity,
-                price: item.price || 0.0,
-                specialInstructions: item.specialInstructions || '',
-              })),
-            }
-          : undefined,
-      },
-      include: {
-        items: true,
-      },
+    if (bookingId) {
+      const booking = await this.prisma.booking.findUnique({ where: { id: bookingId } });
+      if (!booking) {
+        throw new NotFoundException(`Booking ${bookingId} not found`);
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const req = await tx.serviceRequest.create({
+        data: {
+          restaurantId,
+          bookingId,
+          sessionId: dto.diningSessionId,
+          customerId,
+          tableId: dto.tableId || '',
+          tableNumber,
+          requestType: dto.requestType as any,
+          status: 'PENDING' as any,
+          priority,
+          note: notes,
+          items: dto.items && dto.items.length > 0
+            ? {
+                create: dto.items.map((item) => ({
+                  menuItemId: item.menuItemId || '',
+                  itemName: item.itemName,
+                  quantity: item.quantity,
+                  price: item.price || 0.0,
+                  specialInstructions: item.specialInstructions || '',
+                })),
+              }
+            : undefined,
+        },
+        include: {
+          items: true,
+        },
+      });
+
+      const task = await tx.staffTask.create({
+        data: {
+          restaurantId,
+          serviceRequestId: req.id,
+          assignedStaffId: null,
+          assignedStaffName: 'Unassigned',
+          taskStatus: 'PENDING' as any,
+        },
+      });
+
+      const hydratedReq = await tx.serviceRequest.findUniqueOrThrow({
+        where: { id: req.id },
+        include: { items: true, staffTasks: true },
+      });
+
+      return { request: hydratedReq, task };
     });
+  }
 
-    // Automatically create StaffTask
-    const task = await this.prisma.staffTask.create({
-      data: {
-        restaurantId,
-        serviceRequestId: req.id,
-        assignedStaffId: 'staff_1',
-        assignedStaffName: 'Alex Waiter',
-        taskStatus: 'ASSIGNED' as any,
-      },
+  async getSessionById(sessionId: string) {
+    return this.prisma.diningSession.findUnique({
+      where: { id: sessionId },
     });
+  }
 
-    // Update service request status to ASSIGNED
-    const updatedReq = await this.prisma.serviceRequest.update({
-      where: { id: req.id },
-      data: { status: 'ASSIGNED' as any },
-      include: { items: true, staffTasks: true },
+  async getTaskById(taskId: string) {
+    return this.prisma.staffTask.findUnique({
+      where: { id: taskId },
+      include: { serviceRequest: true },
     });
-
-    return { request: updatedReq, task };
   }
 
   async getMyRequests(sessionId: string) {
@@ -91,80 +118,87 @@ export class ServiceRequestRepository {
   }
 
   async updateTaskStatus(taskId: string, status: TaskStatusEnum, changedBy = 'STAFF') {
-    const task = await this.prisma.staffTask.findUnique({
-      where: { id: taskId },
-      include: { serviceRequest: true },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const task = await tx.staffTask.findUnique({
+        where: { id: taskId },
+        include: { serviceRequest: true },
+      });
 
-    if (!task) return null;
+      if (!task) return null;
 
-    const now = new Date();
-    const updateData: any = { taskStatus: status as any };
+      const now = new Date();
+      const updateData: any = { taskStatus: status as any };
 
-    if (status === TaskStatusEnum.ACCEPTED) {
-      updateData.acceptedAt = now;
-    } else if (status === TaskStatusEnum.IN_PROGRESS) {
-      updateData.startedAt = now;
-    } else if (status === TaskStatusEnum.COMPLETED) {
-      updateData.completedAt = now;
-    }
+      if (status === TaskStatusEnum.ACCEPTED) {
+        updateData.acceptedAt = now;
+      } else if (status === TaskStatusEnum.IN_PROGRESS) {
+        updateData.startedAt = now;
+      } else if (status === TaskStatusEnum.COMPLETED) {
+        updateData.completedAt = now;
+      }
 
-    const updatedTask = await this.prisma.staffTask.update({
-      where: { id: taskId },
-      data: updateData,
-      include: {
-        serviceRequest: {
-          include: { items: true },
+      const updatedTask = await tx.staffTask.update({
+        where: { id: taskId },
+        data: updateData,
+        include: {
+          serviceRequest: {
+            include: { items: true },
+          },
         },
-      },
-    });
+      });
 
-    // Also update parent ServiceRequest status
-    await this.prisma.serviceRequest.update({
-      where: { id: task.serviceRequestId },
-      data: {
-        status: status as any,
-        isResolved: status === TaskStatusEnum.COMPLETED,
-      },
-    });
+      await tx.serviceRequest.update({
+        where: { id: task.serviceRequestId },
+        data: {
+          status: status as any,
+          isResolved: status === TaskStatusEnum.COMPLETED,
+        },
+      });
 
-    // Log history
-    await this.prisma.taskHistory.create({
-      data: {
-        taskId,
-        previousStatus: task.taskStatus,
-        newStatus: status as any,
-        changedBy,
-      },
-    });
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          previousStatus: task.taskStatus,
+          newStatus: status as any,
+          changedBy,
+        },
+      });
 
-    return updatedTask;
+      return updatedTask;
+    });
   }
 
   async assignTask(taskId: string, staffId: string, staffName = 'Assigned Waiter') {
-    const task = await this.prisma.staffTask.update({
-      where: { id: taskId },
-      data: {
-        assignedStaffId: staffId,
-        assignedStaffName: staffName,
-        taskStatus: 'ASSIGNED' as any,
-      },
-      include: {
-        serviceRequest: {
-          include: { items: true },
+    return this.prisma.$transaction(async (tx) => {
+      const staffUser = await tx.user.findUnique({ where: { id: staffId } });
+      if (!staffUser) {
+        throw new NotFoundException(`Staff user ${staffId} not found`);
+      }
+
+      const task = await tx.staffTask.update({
+        where: { id: taskId },
+        data: {
+          assignedStaffId: staffId,
+          assignedStaffName: staffName || staffUser.fullName,
+          taskStatus: 'ASSIGNED' as any,
         },
-      },
-    });
+        include: {
+          serviceRequest: {
+            include: { items: true },
+          },
+        },
+      });
 
-    await this.prisma.staffAssignment.create({
-      data: {
-        taskId,
-        staffId,
-        role: 'WAITER',
-      },
-    });
+      await tx.staffAssignment.create({
+        data: {
+          taskId,
+          staffId,
+          role: 'WAITER',
+        },
+      });
 
-    return task;
+      return task;
+    });
   }
 
   async getStaffStatus(staffId: string) {

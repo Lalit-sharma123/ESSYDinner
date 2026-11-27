@@ -73,6 +73,10 @@ fun CorporateDiningScreen(
     var topUpAmountText by remember { mutableStateOf("1000") }
     var empNameText by remember { mutableStateOf("Elena Rostova") }
     var reqAmountText by remember { mutableStateOf("180") }
+    var reqRestaurantText by remember { mutableStateOf("Aura Fine Dining & Lounge") }
+    val todayDate = remember {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    }
 
     Column(
         modifier = Modifier
@@ -231,6 +235,98 @@ fun CorporateDiningScreen(
                                 color = GoldPrimary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            // Corporate Employees
+            if (employees.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "AUTHORIZED CORPORATE DINERS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GoldPrimary
+                    )
+                }
+
+                items(employees) { emp ->
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, DarkCardBorder, RoundedCornerShape(14.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(emp.employeeName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(emp.employeeEmail, fontSize = 11.sp, color = Color.Gray)
+                            }
+                            Text(
+                                text = "$${String.format(java.util.Locale.US, "%.0f", emp.spentThisMonth)} / $${String.format(java.util.Locale.US, "%.0f", emp.monthlyLimit)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Request Corporate Expense Approval Form
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, DarkCardBorder, RoundedCornerShape(14.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("SUBMIT DINING EXPENSE REQUEST", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = GoldPrimary)
+                        OutlinedTextField(
+                            value = empNameText,
+                            onValueChange = { empNameText = it },
+                            label = { Text("Employee Name", fontSize = 11.sp) },
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = reqRestaurantText,
+                                onValueChange = { reqRestaurantText = it },
+                                label = { Text("Restaurant", fontSize = 11.sp) },
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                                modifier = Modifier.weight(1.4f)
+                            )
+                            OutlinedTextField(
+                                value = reqAmountText,
+                                onValueChange = { reqAmountText = it },
+                                label = { Text("Amount ($)", fontSize = 11.sp) },
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldPrimary, unfocusedBorderColor = DarkCardBorder, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val amt = reqAmountText.toDoubleOrNull()
+                                if (empNameText.isNotBlank() && reqRestaurantText.isNotBlank() && amt != null && amt > 0.0) {
+                                    onRequestApproval(empNameText.trim(), amt, reqRestaurantText.trim(), todayDate)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Request Expense Approval", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

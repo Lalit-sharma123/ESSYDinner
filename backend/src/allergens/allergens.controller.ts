@@ -1,14 +1,16 @@
 import { Body, Controller, Get, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Role, User } from '@prisma/client';
 import { AllergensService } from './allergens.service';
 import { CheckOrderAllergiesDto, ConfirmAllergyWarningDto, CreateIngredientDto, SetUserAllergiesDto } from './dto/allergens.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { RbacGuard } from '../common/guards/rbac.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { User } from '@prisma/client';
 
 @ApiTags('Allergy Protection Engine')
 @Controller('api/v1/allergens')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RbacGuard)
 @ApiBearerAuth()
 export class AllergensController {
   constructor(private readonly allergensService: AllergensService) {}
@@ -32,6 +34,7 @@ export class AllergensController {
   }
 
   @Post('ingredient')
+  @Roles(Role.MANAGER, Role.RESTAURANT_OWNER, Role.ADMIN)
   @ApiOperation({ summary: 'Create or update ingredient allergen mapping' })
   async createIngredient(@Body() dto: CreateIngredientDto) {
     return this.allergensService.createIngredient(dto);

@@ -1,8 +1,17 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../sockets/events.gateway';
 import { CheckoutQrDto, GenerateQrDto, ScanAndValidateQrDto } from './dto/qr-generator.dto';
+import { getRequiredJwtSecret } from '../common/config/security.config';
 import * as crypto from 'crypto';
+
+const PRIVILEGED_ROLES: Role[] = [
+  Role.STAFF,
+  Role.MANAGER,
+  Role.RESTAURANT_OWNER,
+  Role.ADMIN,
+];
 
 export interface QrPayload {
   bookingId: string;
@@ -24,8 +33,7 @@ export class QrGeneratorService {
     private prisma: PrismaService,
     private eventsGateway: EventsGateway,
   ) {
-    // Derive a fixed 32-byte key from JWT_SECRET or fallback secret
-    const secret = process.env.JWT_SECRET || 'dinereserve-secure-qr-secret-key-2026';
+    const secret = getRequiredJwtSecret();
     this.secretKey = crypto.scryptSync(secret, 'qr_salt_dinereserve', 32);
   }
 
@@ -157,31 +165,46 @@ export class QrGeneratorService {
   /**
    * Decrypt, validate, and activate QR code for in-dining session
    */
-  async scanAndValidateQr(dto: ScanAndValidateQrDto) {
-    // 1. Decrypt AES token payload
+  async scanAndValidateQr(dto: ScanAndValidateQrDto, actor?: { id: string; role: Role }) {
     const payload = this.decryptToken(dto.encryptedQr);
 
-    // 2. Validate Time-sensitive expiration
     if (Date.now() > payload.exp) {
       throw new BadRequestException('QR code token has expired. Please request a new code at the host stand.');
     }
 
-    // 3. Look up DB record to check checkout status
+    if (actor && !PRIVILEGED_ROLES.includes(actor.role) && payload.userId !== actor.id) {
+      throw new ForbiddenException('You do not have permission to activate this reservation QR');
+    }
+
     const record = await this.prisma.qrCodeSessionRecord.findUnique({
       where: { encryptedQr: dto.encryptedQr },
-      include: { booking: { include: { user: true, restaurant: true } } },
+      include: {
+        booking: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                email: true,
+                phone: true,
+                fullName: true,
+                role: true,
+                membershipTier: true,
+              },
+            },
+            restaurant: true,
+          },
+        },
+      },
     });
 
     if (!record) {
       throw new NotFoundException('QR session record not found or token unregistered.');
     }
 
-    // 4. Verify that QR cannot be reused after checkout!
     if (record.isCheckedOut) {
       throw new BadRequestException('This QR code session has already been checked out and finalized. It cannot be reused.');
     }
 
-    // Mark as scanned / used
     await this.prisma.qrCodeSessionRecord.update({
       where: { id: record.id },
       data: {
@@ -190,7 +213,6 @@ export class QrGeneratorService {
       },
     });
 
-    // Ensure active DiningSession exists or create one
     let activeSession = await this.prisma.diningSession.findFirst({
       where: {
         restaurantId: payload.restaurantId,
@@ -225,13 +247,18 @@ export class QrGeneratorService {
   /**
    * Finalize dining session, checkout, and permanently invalidate QR code from reuse
    */
-  async checkoutAndInvalidateQr(dto: CheckoutQrDto) {
+  async checkoutAndInvalidateQr(dto: CheckoutQrDto, actor?: { id: string; role: Role }) {
     const record = await this.prisma.qrCodeSessionRecord.findUnique({
       where: { bookingId: dto.bookingId },
+      include: { booking: { select: { userId: true } } },
     });
 
     if (!record) {
       throw new NotFoundException(`No QR code session record found for booking ID ${dto.bookingId}`);
+    }
+
+    if (actor && !PRIVILEGED_ROLES.includes(actor.role) && record.booking.userId !== actor.id) {
+      throw new ForbiddenException('You do not have permission to check out this reservation');
     }
 
     if (record.isCheckedOut) {
@@ -241,35 +268,37 @@ export class QrGeneratorService {
       };
     }
 
-    // Update DB record as permanently checked out
-    const updatedRecord = await this.prisma.qrCodeSessionRecord.update({
-      where: { bookingId: dto.bookingId },
-      data: {
-        isCheckedOut: true,
-        checkedOutAt: new Date(),
-      },
-    });
-
-    // Update any active dining session status to COMPLETED
-    const activeSession = await this.prisma.diningSession.findFirst({
-      where: {
-        restaurantId: record.restaurantId,
-        tableNumber: record.tableNumber,
-        status: { in: ['ACTIVE', 'BILL_REQUESTED'] },
-      },
-    });
-
-    if (activeSession) {
-      await this.prisma.diningSession.update({
-        where: { id: activeSession.id },
-        data: { status: 'COMPLETED' },
+    const updatedRecord = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.qrCodeSessionRecord.update({
+        where: { bookingId: dto.bookingId },
+        data: {
+          isCheckedOut: true,
+          checkedOutAt: new Date(),
+        },
       });
 
-      this.eventsGateway.notifyTableOrderUpdate(activeSession.id, {
-        action: 'SESSION_COMPLETED',
-        bookingId: dto.bookingId,
+      const activeSession = await tx.diningSession.findFirst({
+        where: {
+          restaurantId: record.restaurantId,
+          tableNumber: record.tableNumber,
+          status: { in: ['ACTIVE', 'BILL_REQUESTED'] },
+        },
       });
-    }
+
+      if (activeSession) {
+        await tx.diningSession.update({
+          where: { id: activeSession.id },
+          data: { status: 'COMPLETED' },
+        });
+
+        this.eventsGateway.notifyTableOrderUpdate(activeSession.id, {
+          action: 'SESSION_COMPLETED',
+          bookingId: dto.bookingId,
+        });
+      }
+
+      return updated;
+    });
 
     return {
       success: true,

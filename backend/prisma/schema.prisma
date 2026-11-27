@@ -9,6 +9,8 @@ datasource db {
 
 enum Role {
   CUSTOMER
+  STAFF
+  MANAGER
   RESTAURANT_OWNER
   ADMIN
 }
@@ -181,6 +183,8 @@ model WaitlistEntry {
   restaurant         Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   restaurantName     String
   partySize          Int
+  seatingPreference  String?           @default("")
+  specialNotes       String?           @default("")
   queuePosition      Int
   estWaitMins        Int
   isPriority         Boolean           @default(false)
@@ -281,11 +285,11 @@ model ServiceRequest {
   id                 String               @id @default(uuid())
   restaurantId       String               @default("rest_1")
   restaurant         Restaurant?          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  bookingId          String               @default("")
+  bookingId          String?
   booking            Booking?             @relation(fields: [bookingId], references: [id], onDelete: SetNull)
   sessionId          String
   session            DiningSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  customerId         String               @default("")
+  customerId         String?
   customer           User?                @relation(fields: [customerId], references: [id], onDelete: SetNull)
   tableId            String               @default("")
   tableNumber        String               @default("T-01")
@@ -318,7 +322,7 @@ model StaffTask {
   restaurant              Restaurant?       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   serviceRequestId        String
   serviceRequest          ServiceRequest    @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
-  assignedStaffId         String            @default("")
+  assignedStaffId         String?
   assignedStaff           User?             @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
   assignedStaffName       String            @default("Unassigned")
   taskStatus              TaskStatus        @default(PENDING)

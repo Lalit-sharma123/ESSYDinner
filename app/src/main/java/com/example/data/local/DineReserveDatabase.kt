@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.BookingEntity
 import com.example.data.model.CompanyEntity
 import com.example.data.model.CorporateApprovalEntity
@@ -53,7 +55,7 @@ import com.example.data.model.StaffTaskEntity
         CorporateEmployeeEntity::class,
         CorporateApprovalEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class DineReserveDatabase : RoomDatabase() {
@@ -78,6 +80,14 @@ abstract class DineReserveDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: DineReserveDatabase? = null
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reviews ADD COLUMN createdAtTimestamp INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE waitlist_entries ADD COLUMN seatingPreference TEXT NOT NULL DEFAULT 'Indoor Main'")
+                db.execSQL("ALTER TABLE waitlist_entries ADD COLUMN specialNotes TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): DineReserveDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -85,7 +95,7 @@ abstract class DineReserveDatabase : RoomDatabase() {
                     DineReserveDatabase::class.java,
                     "dinereserve_database"
                 )
-                .fallbackToDestructiveMigration(dropAllTables = true)
+                .addMigrations(MIGRATION_3_4)
                 .build()
                 INSTANCE = instance
                 instance

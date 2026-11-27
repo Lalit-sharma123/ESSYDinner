@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +56,9 @@ import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.GoldOnPrimary
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.viewmodel.BookingDraft
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun BookingModalScreen(
@@ -145,12 +149,21 @@ fun BookingModalScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val dates = listOf(
-                "2026-08-01" to "Today, Aug 1",
-                "2026-08-02" to "Tomorrow, Aug 2",
-                "2026-08-03" to "Mon, Aug 3",
-                "2026-08-04" to "Tue, Aug 4"
-            )
+            val dates = remember {
+                val codeFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                val labelFmt = SimpleDateFormat("EEE, MMM d", Locale.US)
+                val shortFmt = SimpleDateFormat("MMM d", Locale.US)
+                (0..3).map { offset ->
+                    val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, offset) }
+                    val code = codeFmt.format(cal.time)
+                    val label = when (offset) {
+                        0 -> "Today, ${shortFmt.format(cal.time)}"
+                        1 -> "Tomorrow, ${shortFmt.format(cal.time)}"
+                        else -> labelFmt.format(cal.time)
+                    }
+                    code to label
+                }
+            }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(dates) { (dateCode, label) ->
@@ -340,7 +353,7 @@ fun BookingModalScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    val rawEst = draft.estimatedCostForTwo
+                    val rawEst = draft.estimatedCostForTwo * (draft.guestCount / 2.0)
                     val discAmt = rawEst * (draft.discountPercent / 100.0)
                     val netPayable = rawEst - discAmt
 
@@ -348,8 +361,8 @@ fun BookingModalScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Est. Dining Bill:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Text("$$rawEst", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text("Est. Dining Bill (${draft.guestCount} Guests):", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text("$${String.format(Locale.US, "%.2f", rawEst)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
 
                     Row(
@@ -357,7 +370,7 @@ fun BookingModalScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Offer Discount (${draft.discountPercent}%):", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Text("-$$discAmt", fontSize = 12.sp, color = GoldPrimary, fontWeight = FontWeight.Bold)
+                        Text("-$${String.format(Locale.US, "%.2f", discAmt)}", fontSize = 12.sp, color = GoldPrimary, fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -367,7 +380,7 @@ fun BookingModalScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Net Estimated Payable:", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Text("$$netPayable", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = GoldPrimary)
+                        Text("$${String.format(Locale.US, "%.2f", netPayable)}", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = GoldPrimary)
                     }
                 }
             }

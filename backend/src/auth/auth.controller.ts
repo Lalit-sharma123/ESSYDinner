@@ -1,7 +1,7 @@
 import { Body, Controller, Post, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
-import { LoginDto, RegisterDto, PhoneOtpDto } from './dto/auth.dto';
+import { LoginDto, RegisterDto, PhoneOtpDto, RequestOtpDto } from './dto/auth.dto';
 
 @ApiTags('Authentication')
 @Controller('api/v1/auth')
@@ -21,6 +21,13 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'Authenticated with Bearer Token' })
   async login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Post('request-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Generate and dispatch SMS Phone OTP' })
+  async requestPhoneOtp(@Body() dto: RequestOtpDto) {
+    return this.authService.requestPhoneOtp(dto);
   }
 
   @Post('phone-otp')

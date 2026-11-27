@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -475,6 +476,25 @@ fun OwnerPanelScreen(
                                     onValueChange = { newDishCategory = it },
                                     label = { Text("Category") },
                                     modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (newDishIsVeg) "Dietary: Pure Vegetarian" else "Dietary: Non-Vegetarian",
+                                    fontSize = 13.sp,
+                                    color = Color.White
+                                )
+                                Switch(
+                                    checked = newDishIsVeg,
+                                    onCheckedChange = { newDishIsVeg = it },
+                                    modifier = Modifier.testTag("switch_dish_is_veg")
                                 )
                             }
 

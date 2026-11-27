@@ -1,8 +1,20 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { ServiceRequestType } from '@prisma/client';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { Role, ServiceRequestType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddOrderItemDto, CalculateSplitDto, ServiceRequestDto, StartSessionDto } from './dto/qr-dining.dto';
 import { EventsGateway } from '../sockets/events.gateway';
+
+const PRIVILEGED_ROLES: Role[] = [
+  Role.STAFF,
+  Role.MANAGER,
+  Role.RESTAURANT_OWNER,
+  Role.ADMIN,
+];
 
 @Injectable()
 export class QrDiningService {
@@ -11,7 +23,20 @@ export class QrDiningService {
     private eventsGateway: EventsGateway,
   ) {}
 
+  private assertSessionAccess(session: { userId: string }, actor?: { id: string; role: Role }) {
+    if (actor && !PRIVILEGED_ROLES.includes(actor.role) && session.userId !== actor.id) {
+      throw new ForbiddenException('You do not have permission to access this dining session');
+    }
+  }
+
   async startSession(userId: string, dto: StartSessionDto) {
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: dto.restaurantId },
+    });
+    if (!restaurant) {
+      throw new NotFoundException('Restaurant not found');
+    }
+
     return this.prisma.diningSession.create({
       data: {
         userId,
@@ -37,56 +62,107 @@ export class QrDiningService {
     });
   }
 
-  async addOrderItem(sessionId: string, dto: AddOrderItemDto) {
-    const item = await this.prisma.diningOrderItem.create({
-      data: {
-        sessionId,
-        menuItemId: dto.menuItemId,
-        itemName: dto.itemName,
-        unitPrice: dto.unitPrice,
-        quantity: dto.quantity,
-        notes: dto.notes || '',
-      },
-    });
-
-    // Recalculate totals
-    const session = await this.prisma.diningSession.findUnique({
+  async addOrderItem(sessionId: string, dto: AddOrderItemDto, actor?: { id: string; role: Role }) {
+    const existingSession = await this.prisma.diningSession.findUnique({
       where: { id: sessionId },
-      include: { orders: true },
+    });
+    if (!existingSession) {
+      throw new NotFoundException('Dining session not found');
+    }
+    this.assertSessionAccess(existingSession, actor);
+
+    const { item, subtotal, total } = await this.prisma.$transaction(async (tx) => {
+      const createdItem = await tx.diningOrderItem.create({
+        data: {
+          sessionId,
+          menuItemId: dto.menuItemId,
+          itemName: dto.itemName,
+          unitPrice: dto.unitPrice,
+          quantity: dto.quantity,
+          notes: dto.notes || '',
+        },
+      });
+
+      const sessionWithOrders = await tx.diningSession.findUniqueOrThrow({
+        where: { id: sessionId },
+        include: { orders: true },
+      });
+
+      const computedSubtotal = sessionWithOrders.orders.reduce(
+        (acc, curr) => acc + curr.unitPrice * curr.quantity,
+        0,
+      );
+      const computedTax = computedSubtotal * 0.08;
+      const computedTotal = computedSubtotal + computedTax;
+
+      await tx.diningSession.update({
+        where: { id: sessionId },
+        data: { subtotal: computedSubtotal, tax: computedTax, total: computedTotal },
+      });
+
+      return { item: createdItem, subtotal: computedSubtotal, total: computedTotal };
     });
 
-    if (session) {
-      const subtotal = session.orders.reduce((acc, curr) => acc + curr.unitPrice * curr.quantity, 0);
-      const tax = subtotal * 0.08;
-      const total = subtotal + tax;
-
-      await this.prisma.diningSession.update({
-        where: { id: sessionId },
-        data: { subtotal, tax, total },
-      });
-
-      this.eventsGateway.notifyTableOrderUpdate(sessionId, {
-        action: 'ORDER_ADDED',
-        item,
-        subtotal,
-        total,
-      });
-    }
+    this.eventsGateway.notifyTableOrderUpdate(sessionId, {
+      action: 'ORDER_ADDED',
+      item,
+      subtotal,
+      total,
+    });
 
     return item;
   }
 
-  async requestService(sessionId: string, dto: ServiceRequestDto) {
-    return this.prisma.serviceRequest.create({
-      data: {
-        sessionId,
-        requestType: dto.requestType as ServiceRequestType,
-        note: dto.note || '',
-      },
+  async requestService(sessionId: string, dto: ServiceRequestDto, actor?: { id: string; role: Role }) {
+    const session = await this.prisma.diningSession.findUnique({
+      where: { id: sessionId },
     });
+    if (!session) {
+      throw new NotFoundException('Dining session not found');
+    }
+    this.assertSessionAccess(session, actor);
+
+    const { request, task } = await this.prisma.$transaction(async (tx) => {
+      const createdRequest = await tx.serviceRequest.create({
+        data: {
+          restaurantId: session.restaurantId,
+          sessionId,
+          customerId: session.userId,
+          tableNumber: session.tableNumber,
+          requestType: dto.requestType as ServiceRequestType,
+          status: 'PENDING' as any,
+          note: dto.note || '',
+        },
+      });
+
+      const createdTask = await tx.staffTask.create({
+        data: {
+          restaurantId: session.restaurantId,
+          serviceRequestId: createdRequest.id,
+          assignedStaffId: null,
+          assignedStaffName: 'Unassigned',
+          taskStatus: 'PENDING' as any,
+        },
+      });
+
+      return { request: createdRequest, task: createdTask };
+    });
+
+    this.eventsGateway.notifyServiceRequestCreated(session.restaurantId, request);
+    this.eventsGateway.notifyStaffTaskAssigned(session.restaurantId, task);
+    this.eventsGateway.notifyDashboardUpdated(session.restaurantId, {
+      type: 'SERVICE_REQUEST_NEW',
+      data: request,
+    });
+
+    return request;
   }
 
-  async calculateAndCreateSplit(sessionId: string, dto: CalculateSplitDto) {
+  async calculateAndCreateSplit(
+    sessionId: string,
+    dto: CalculateSplitDto,
+    actor?: { id: string; role: Role },
+  ) {
     const session = await this.prisma.diningSession.findUnique({
       where: { id: sessionId },
       include: { orders: true },
@@ -95,6 +171,7 @@ export class QrDiningService {
     if (!session) {
       throw new NotFoundException('Dining session not found');
     }
+    this.assertSessionAccess(session, actor);
 
     if (session.orders.length === 0) {
       throw new BadRequestException('Cannot split a bill with no order items');
@@ -167,28 +244,32 @@ export class QrDiningService {
       }
     }
 
-    const split = await this.prisma.billSplit.create({
-      data: {
-        sessionId,
-        splitType: dto.splitType,
-        numAttendees: sharesData.length,
-        tipPercent,
-        subtotal: Math.round(subtotal * 100) / 100,
-        tax: Math.round(tax * 100) / 100,
-        tip: Math.round(tip * 100) / 100,
-        grandTotal: Math.round(grandTotal * 100) / 100,
-        shares: {
-          create: sharesData,
+    const split = await this.prisma.$transaction(async (tx) => {
+      const createdSplit = await tx.billSplit.create({
+        data: {
+          sessionId,
+          splitType: dto.splitType,
+          numAttendees: sharesData.length,
+          tipPercent,
+          subtotal: Math.round(subtotal * 100) / 100,
+          tax: Math.round(tax * 100) / 100,
+          tip: Math.round(tip * 100) / 100,
+          grandTotal: Math.round(grandTotal * 100) / 100,
+          shares: {
+            create: sharesData,
+          },
         },
-      },
-      include: {
-        shares: true,
-      },
-    });
+        include: {
+          shares: true,
+        },
+      });
 
-    await this.prisma.diningSession.update({
-      where: { id: sessionId },
-      data: { status: 'BILL_REQUESTED' },
+      await tx.diningSession.update({
+        where: { id: sessionId },
+        data: { status: 'BILL_REQUESTED' },
+      });
+
+      return createdSplit;
     });
 
     this.eventsGateway.notifyBillSplitUpdate(sessionId, {
@@ -199,7 +280,15 @@ export class QrDiningService {
     return split;
   }
 
-  async getLatestSplit(sessionId: string) {
+  async getLatestSplit(sessionId: string, actor?: { id: string; role: Role }) {
+    const session = await this.prisma.diningSession.findUnique({
+      where: { id: sessionId },
+    });
+    if (!session) {
+      throw new NotFoundException('Dining session not found');
+    }
+    this.assertSessionAccess(session, actor);
+
     return this.prisma.billSplit.findFirst({
       where: { sessionId },
       include: { shares: true },
@@ -207,43 +296,56 @@ export class QrDiningService {
     });
   }
 
-  async payShare(shareId: string) {
-    const share = await this.prisma.billShare.findUnique({
-      where: { id: shareId },
-      include: { split: { include: { shares: true } } },
-    });
-
-    if (!share) {
-      throw new NotFoundException('Bill share not found');
-    }
-
-    const updatedShare = await this.prisma.billShare.update({
-      where: { id: shareId },
-      data: {
-        isPaid: true,
-        paidAt: new Date(),
-      },
-    });
-
-    const allShares = await this.prisma.billShare.findMany({
-      where: { splitId: share.splitId },
-    });
-
-    const allPaid = allShares.every((s) => s.isPaid);
-
-    if (allPaid) {
-      await this.prisma.diningSession.update({
-        where: { id: share.split.sessionId },
-        data: { status: 'COMPLETED' },
+  async payShare(shareId: string, actor?: { id: string; role: Role }) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const share = await tx.billShare.findUnique({
+        where: { id: shareId },
+        include: { split: { include: { session: true } } },
       });
-    }
 
-    this.eventsGateway.notifyBillSplitUpdate(share.split.sessionId, {
+      if (!share) {
+        throw new NotFoundException('Bill share not found');
+      }
+      this.assertSessionAccess(share.split.session, actor);
+
+      if (share.isPaid) {
+        throw new BadRequestException('This bill share has already been paid');
+      }
+
+      const updatedShare = await tx.billShare.update({
+        where: { id: shareId },
+        data: {
+          isPaid: true,
+          paidAt: new Date(),
+        },
+      });
+
+      const allShares = await tx.billShare.findMany({
+        where: { splitId: share.splitId },
+      });
+
+      const allPaid = allShares.every((s) => s.isPaid);
+
+      if (allPaid) {
+        await tx.diningSession.update({
+          where: { id: share.split.sessionId },
+          data: { status: 'COMPLETED' },
+        });
+      }
+
+      return {
+        updatedShare,
+        allPaid,
+        sessionId: share.split.sessionId,
+      };
+    });
+
+    this.eventsGateway.notifyBillSplitUpdate(result.sessionId, {
       action: 'SHARE_PAID',
       shareId,
-      allPaid,
+      allPaid: result.allPaid,
     });
 
-    return { updatedShare, allPaid };
+    return { updatedShare: result.updatedShare, allPaid: result.allPaid };
   }
 }

@@ -122,25 +122,49 @@ class DineReserveRepository(
 
     suspend fun acceptWaitlistOffer(waitlistId: String): BookingEntity {
         waitlistDao.updateWaitlistStatus(waitlistId, "ACCEPTED")
+        val entry = waitlistDao.getWaitlistById(waitlistId)
+        val restaurant = entry?.let { restaurantDao.getRestaurantByIdSync(it.restaurantId) }
+        val resolvedRestaurantId = restaurant?.id ?: entry?.restaurantId ?: "rest_1"
+        val resolvedRestaurantName = restaurant?.name ?: entry?.restaurantName ?: "Aura Fine Dining & Lounge"
+        val resolvedAddress = restaurant?.address ?: "120 Wall Street, 24th Floor, New York, NY"
+        val guestCount = entry?.guestCount ?: 2
+        val todayDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        val rawDate = entry?.requestedDate.orEmpty()
+        val resolvedDate = if (rawDate.isBlank() || rawDate.equals("Today", ignoreCase = true)) todayDate else rawDate
+        val resolvedTime = entry?.requestedTime?.takeIf { it.isNotBlank() } ?: "08:00 PM"
+        val resolvedSeating = entry?.seatingPreference?.takeIf { it.isNotBlank() } ?: "Standard Table"
+        val resolvedNotes = entry?.specialNotes?.takeIf { it.isNotBlank() } ?: "Confirmed from Waitlist"
+        val estimatedBill = (restaurant?.avgCostForTwo ?: 85) * (guestCount / 2.0)
+
+        val bookingCode = "#DR-${(1000..9999).random()}"
         val booking = BookingEntity(
             id = "b_${UUID.randomUUID().toString().take(8)}",
-            bookingCode = "#DR-${(1000..9999).random()}",
-            restaurantId = "rest_1",
-            restaurantName = "Aura Fine Dining & Lounge",
-            restaurantAddress = "120 Wall Street, 24th Floor, New York, NY",
-            guestCount = 2,
-            bookingDate = "2026-08-04",
-            bookingTimeSlot = "08:00 PM",
+            bookingCode = bookingCode,
+            restaurantId = resolvedRestaurantId,
+            restaurantName = resolvedRestaurantName,
+            restaurantAddress = resolvedAddress,
+            guestCount = guestCount,
+            bookingDate = resolvedDate,
+            bookingTimeSlot = resolvedTime,
             occasion = "Waitlist Instant Booking",
-            seatingPref = "Standard Table",
-            specialRequests = "Confirmed from Waitlist",
+            seatingPref = resolvedSeating,
+            specialRequests = resolvedNotes,
             offerTitle = "Waitlist Priority Offer",
             discountAmount = 15.0,
-            totalEstimatedBill = 85.0,
+            totalEstimatedBill = estimatedBill,
             status = "UPCOMING",
-            qrCodePayload = "DINERESERVE-WAITLIST-ACCEPTED"
+            qrCodePayload = "DINERESERVE-$bookingCode-${resolvedRestaurantId.uppercase()}"
         )
         bookingDao.insertBooking(booking)
+        notificationDao.insertNotification(
+            UserNotificationEntity(
+                id = UUID.randomUUID().toString(),
+                title = "Waitlist Confirmed! $bookingCode",
+                message = "Your table for $guestCount guests at $resolvedRestaurantName is confirmed.",
+                category = "WAITLIST",
+                timestampString = "Just Now"
+            )
+        )
         return booking
     }
 
@@ -243,13 +267,18 @@ class DineReserveRepository(
 
     suspend fun updateStaffTaskStatus(taskId: String, newStatus: String) {
         staffTaskDao.updateTaskStatus(taskId, newStatus)
-        // Also reflect on corresponding ServiceRequest
-        val taskList = staffTaskDao.getAllTasks()
-        // update request status
+        val task = staffTaskDao.getTaskById(taskId)
+        if (task != null) {
+            serviceRequestDao.updateRequestStatus(task.serviceRequestId, newStatus)
+        }
     }
 
     suspend fun assignStaffTask(taskId: String, staffId: String, staffName: String) {
         staffTaskDao.assignTask(taskId, staffId, staffName)
+    }
+
+    suspend fun updateSessionLocation(sessionId: String, restaurantName: String, tableNumber: String) {
+        diningSessionDao.updateSessionLocation(sessionId, restaurantName, tableNumber)
     }
 
     suspend fun checkoutDiningSession(sessionId: String) {
@@ -266,7 +295,10 @@ class DineReserveRepository(
     suspend fun updateCrmNotes(userId: String, notes: String) = crmDao.updateSpecialNotes(userId, notes)
 
     // Module 5: Corporate Dining
-    suspend fun addCorporateFunds(companyId: String, amount: Double) = corporateDao.addCorporateWalletBalance(companyId, amount)
+    suspend fun addCorporateFunds(companyId: String, amount: Double) {
+        if (amount <= 0.0) return
+        corporateDao.addCorporateWalletBalance(companyId, amount)
+    }
     suspend fun createCorporateApproval(approval: CorporateApprovalEntity) = corporateDao.insertApproval(approval)
     suspend fun updateCorporateApprovalStatus(id: String, status: String) = corporateDao.updateApprovalStatus(id, status)
 
@@ -334,6 +366,7 @@ class DineReserveRepository(
     }
 
     suspend fun addWalletFunds(amount: Double) {
+        if (amount <= 0.0) return
         walletDao.insertTransaction(
             WalletTransactionEntity(
                 id = UUID.randomUUID().toString(),
